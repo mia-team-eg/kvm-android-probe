@@ -9,9 +9,6 @@ jobs:
     steps:
       - name: Host facts and KVM device
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
           echo "=== /dev/kvm ==="
           ls -l /dev/kvm
           echo "=== vmx/svm count ==="
@@ -19,31 +16,37 @@ jobs:
           echo "=== cpu/mem ==="
           nproc
           free -m
-          echo "=== env ==="
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          {
+            echo "### Free GitHub runner host"
+            echo "- /dev/kvm: $(ls -l /dev/kvm)"
+            echo "- vmx/svm flags: $(grep -c -E 'vmx|svm' /proc/cpuinfo)"
+            echo "- cpus: $(nproc)"
+            echo "- mem: $(free -m | awk '/Mem:/{print $2}') MB"
+          } >> $GITHUB_STEP_SUMMARY
       - name: SDK and AVD
         run: |
-          set -x
-          SDKM=$(command -v sdkmanager || true)
-          AVDM=$(command -v avdmanager || true)
-          [ -z "$SDKM" ] && SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -z "$AVDM" ] && AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
-          ls "$ANDROID_HOME" || true
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
-          echo no | "$AVDM" create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
-          "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
+          emulator -accel-check || true
       - name: Boot emulator with KVM
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          adb version
+          nohup emulator -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
           adb wait-for-device
           timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
-          echo "BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d "\r")"
-          echo "ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d "\r")"
+          echo "BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d '\r')"
+          echo "ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d '\r')"
           adb shell wm size
           adb exec-out screencap -p > boot.png
           ls -l boot.png
+          echo "boot_completed=$(adb shell getprop sys.boot_completed | tr -d '\r')" >> $GITHUB_STEP_SUMMARY
+          echo "android_version=$(adb shell getprop ro.build.version.release | tr -d '\r')" >> $GITHUB_STEP_SUMMARY
+      - name: Emulator log on failure
+        if: failure()
+        run: tail -60 emu.log || true
       - uses: actions/upload-artifact@v4
         with:
           name: boot-screenshot
