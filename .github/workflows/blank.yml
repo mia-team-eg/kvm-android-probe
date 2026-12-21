@@ -1,0 +1,35 @@
+name: kvm-probe
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Enable KVM and show host facts
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          nproc
+          free -m
+      - name: SDK and AVD
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
+          echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
+          $ANDROID_HOME/emulator/emulator -accel-check || true
+      - name: Boot emulator with KVM
+        run: |
+          $ANDROID_HOME/emulator/emulator -avd probe -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
+          adb wait-for-device
+          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
+          echo "BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d "\r")"
+          echo "ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d "\r")"
+          adb shell wm size
+          adb exec-out screencap -p > boot.png
+          ls -l boot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boot-screenshot
+          path: boot.png
