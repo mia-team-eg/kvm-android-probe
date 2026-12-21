@@ -1,27 +1,42 @@
 name: kvm-probe
-on: push
+on:
+  push:
+  workflow_dispatch:
 jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Enable KVM and show host facts
+      - name: Host facts and KVM device
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          echo "=== /dev/kvm ==="
           ls -l /dev/kvm
+          echo "=== vmx/svm count ==="
+          grep -c -E 'vmx|svm' /proc/cpuinfo || true
+          echo "=== cpu/mem ==="
           nproc
           free -m
+          echo "=== env ==="
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
       - name: SDK and AVD
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
-          echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
-          $ANDROID_HOME/emulator/emulator -accel-check || true
+          set -x
+          SDKM=$(command -v sdkmanager || true)
+          AVDM=$(command -v avdmanager || true)
+          [ -z "$SDKM" ] && SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -z "$AVDM" ] && AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          ls "$ANDROID_HOME" || true
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64"
+          echo no | "$AVDM" create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
       - name: Boot emulator with KVM
         run: |
-          $ANDROID_HOME/emulator/emulator -avd probe -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
           adb wait-for-device
           timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
           echo "BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d "\r")"
