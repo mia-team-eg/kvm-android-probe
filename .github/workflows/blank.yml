@@ -25,14 +25,14 @@ jobs:
           } >> $GITHUB_STEP_SUMMARY
       - name: SDK and AVD
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
           echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
           emulator -accel-check || true
       - name: Boot emulator with KVM
         run: |
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           adb version
           nohup emulator -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
           adb wait-for-device
