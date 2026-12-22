@@ -5,7 +5,7 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - name: Host facts and KVM device
         run: |
@@ -13,7 +13,6 @@ jobs:
           ls -l /dev/kvm
           echo "=== vmx/svm count ==="
           grep -c -E 'vmx|svm' /proc/cpuinfo || true
-          echo "=== cpu/mem ==="
           nproc
           free -m
           {
@@ -33,21 +32,35 @@ jobs:
       - name: Boot emulator with KVM
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          adb version
-          nohup emulator -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
-          adb wait-for-device
-          timeout 900 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 5; done'
-          echo "BOOT_COMPLETED=$(adb shell getprop sys.boot_completed | tr -d '\r')"
-          echo "ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d '\r')"
-          adb shell wm size
-          adb exec-out screencap -p > boot.png
-          ls -l boot.png
-          echo "boot_completed=$(adb shell getprop sys.boot_completed | tr -d '\r')" >> $GITHUB_STEP_SUMMARY
-          echo "android_version=$(adb shell getprop ro.build.version.release | tr -d '\r')" >> $GITHUB_STEP_SUMMARY
-      - name: Emulator log on failure
-        if: failure()
-        run: tail -60 emu.log || true
+          nohup emulator -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
+          EMUPID=$!
+          BOOT=0
+          for i in $(seq 1 72); do
+            if ! kill -0 $EMUPID 2>/dev/null; then echo "emulator process exited at iteration $i"; break; fi
+            BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            echo "iter $i boot_completed=[$BOOT]"
+            if [ "$BOOT" = "1" ]; then break; fi
+            sleep 5
+          done
+          echo "=== emu.log tail ==="
+          tail -30 emu.log || true
+          echo "=== adb devices ==="
+          adb devices || true
+          if [ "$BOOT" = "1" ]; then
+            echo "BOOT_COMPLETED=1"
+            echo "ANDROID_VERSION=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+            adb shell wm size
+            adb exec-out screencap -p > boot.png
+            ls -l boot.png
+            echo "boot_completed=1" >> $GITHUB_STEP_SUMMARY
+            echo "android_version=$(adb shell getprop ro.build.version.release | tr -d '\r')" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "BOOT_FAILED"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: boot-screenshot
           path: boot.png
+          if-no-files-found: warn
