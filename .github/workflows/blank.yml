@@ -24,13 +24,20 @@ jobs:
           } >> $GITHUB_STEP_SUMMARY
       - name: SDK and AVD
         run: |
+          export ANDROID_USER_HOME=$HOME/.android
+          export ANDROID_AVD_HOME=$HOME/.android/avd
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          mkdir -p "$ANDROID_AVD_HOME"
           sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platform-tools" "emulator" "system-images;android-30;google_apis;x86_64" > /dev/null
-          echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5
+          echo no | avdmanager create avd -n probe -k "system-images;android-30;google_apis;x86_64" -d pixel_5 -p "$ANDROID_AVD_HOME/probe.avd" || true
+          ls -la "$ANDROID_AVD_HOME" || true
+          avdmanager list avd || true
           emulator -accel-check || true
       - name: Boot emulator with KVM
         run: |
+          export ANDROID_USER_HOME=$HOME/.android
+          export ANDROID_AVD_HOME=$HOME/.android/avd
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           nohup emulator -avd probe -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -accel on > emu.log 2>&1 &
           EMUPID=$!
